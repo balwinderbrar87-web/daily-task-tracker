@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#176b57">
+<meta name="description" content="A simple offline daily task time tracker.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<title>Daily Task Tracker</title>
+<style>
+:root{color-scheme:light dark;--bg:#f3f6f5;--card:#fff;--ink:#17231f;--muted:#64736d;--line:#dce5e0;--accent:#176b57;--soft:#e6f1ed}
+@media(prefers-color-scheme:dark){:root{--bg:#101815;--card:#1b2722;--ink:#edf5f0;--muted:#a6b7ae;--line:#34443c;--accent:#62b99c;--soft:#243b32}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px system-ui,-apple-system,Segoe UI,sans-serif}
+main{max-width:620px;margin:auto;padding:18px 15px 40px}.top{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:5px 0 18px}.small{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}.date{font-size:17px;font-weight:700}.clock{font-size:17px;font-weight:700;font-variant-numeric:tabular-nums}
+.card{background:var(--card);border:1px solid var(--line);border-radius:17px;padding:16px;margin:12px 0;box-shadow:0 2px 10px #00000008}
+.timer{text-align:center;padding:20px 12px}.digits{font-size:clamp(38px,12vw,54px);font-weight:750;letter-spacing:.04em;font-variant-numeric:tabular-nums;margin:7px 0}.status{font-size:13px;color:var(--muted)}
+h2{font-size:17px;margin:0 0 12px}input{width:100%;padding:14px;border:1px solid var(--line);border-radius:11px;background:var(--bg);color:var(--ink);font-size:16px;outline-color:var(--accent)}
+.actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:11px}button{border:0;border-radius:11px;padding:13px 12px;font-size:15px;font-weight:700;cursor:pointer;background:var(--soft);color:var(--ink)}button.primary{background:var(--accent);color:white}button:disabled{opacity:.4;cursor:not-allowed}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:11px}.stat{font-size:25px;font-weight:750;margin-top:5px;font-variant-numeric:tabular-nums}
+.row{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:13px 0;border-bottom:1px solid var(--line)}.row:last-child{border:0}.taskname{font-weight:650;overflow-wrap:anywhere}.sub{font-size:12px;color:var(--muted);margin-top:3px}.duration{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}.delete{font-size:12px;padding:7px 9px;margin-top:5px}
+.muted{color:var(--muted);font-size:13px}.tools{display:flex;gap:8px;flex-wrap:wrap}.tools button{font-size:13px;padding:10px 12px}.hint{line-height:1.5}.notice{font-size:12px;color:var(--muted);text-align:center;margin-top:18px}
+</style>
+</head>
+<body>
+<main>
+ <header class="top">
+  <div><div class="small">Daily task tracker</div><div class="date" id="date"></div></div>
+  <div style="text-align:right"><div class="small">Current time</div><div class="clock" id="clock"></div></div>
+ </header>
+ <section class="card timer">
+  <div class="small">Time on current task</div>
+  <div class="digits" id="timer">00:00:00</div>
+  <div class="status" id="status">No task running</div>
+ </section>
+ <section class="card">
+  <h2>What are you doing?</h2>
+  <input id="task" maxlength="100" placeholder="e.g. Teaching, reading, walking">
+  <div class="actions"><button class="primary" id="start">▶ Start task</button><button id="finish" disabled>■ End task</button></div>
+  <p class="muted hint">Tap Start when you begin. Tap End when you finish. The time is recorded automatically.</p>
+ </section>
+ <section class="stats">
+  <div class="card"><div class="small">Tasks completed today</div><div class="stat" id="count">0</div></div>
+  <div class="card"><div class="small">Total recorded today</div><div class="stat" id="total">0m</div></div>
+ </section>
+ <section class="card">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h2 style="margin:0">Today's activity</h2><button id="export">Export CSV</button></div>
+  <div id="entries" class="muted" style="padding-top:12px">No tasks recorded yet.</div>
+ </section>
+ <section class="card">
+  <h2>Daily insight</h2><div class="muted hint" id="insight">Your summary will appear here after you record a task.</div>
+ </section>
+ <section class="card">
+  <h2>Backup and settings</h2>
+  <div class="tools"><button id="backup">Download backup</button><button id="restore">Restore backup</button><button id="clear">Clear today's records</button></div>
+  <input id="file" type="file" accept="application/json" hidden>
+  <p class="muted hint">Your records stay on this device. Download a backup occasionally, especially before changing phones or browsers.</p>
+ </section>
+ <div class="notice">Simple productivity, without pressure. Rest and personal time count too.</div>
+</main>
+<script>
+(()=>{
+const $=id=>document.getElementById(id), KEY='daily-task-tracker-data-v1';
+let db={records:[],active:null};
+try{let v=JSON.parse(localStorage.getItem(KEY)||'null');if(v&&Array.isArray(v.records))db=v}catch(e){}
+const day=()=>{let d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')};
+const time=t=>new Date(t).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
+const dur=ms=>{let s=Math.max(0,Math.floor(ms/1000));return [Math.floor(s/3600),Math.floor(s%3600/60),s%60].map(x=>String(x).padStart(2,'0')).join(':')};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const save=()=>localStorage.setItem(KEY,JSON.stringify(db));
+const rows=()=>db.records.filter(r=>r.day===day());
+function render(){
+ let now=Date.now(),list=rows(),sum=list.reduce((a,r)=>a+r.ms,0);
+ $('date').textContent=new Date().toLocaleDateString([],{weekday:'short',day:'numeric',month:'short',year:'numeric'});
+ $('clock').textContent=time(now);
+ $('timer').textContent=db.active?dur(now-db.active.start):'00:00:00';
+ $('status').textContent=db.active?'● Running: '+db.active.name:'No task running';
+ $('task').disabled=!!db.active;$('start').disabled=!!db.active||!$('task').value.trim();$('finish').disabled=!db.active;
+ $('count').textContent=list.length;$('total').textContent=sum>=3600000?(sum/3600000).toFixed(1)+'h':Math.round(sum/60000)+'m';
+ $('entries').innerHTML=list.length?list.slice().reverse().map(r=>`<div class="row"><div style="min-width:0"><div class="taskname">${esc(r.name)}</div><div class="sub">${time(r.start)} – ${time(r.end)}</div><button class="delete" data-delete="${esc(r.id)}">Delete</button></div><div class="duration">${dur(r.ms)}</div></div>`).join(''):'No tasks recorded yet.';
+ $('insight').textContent=list.length?`You recorded ${list.length} task${list.length===1?'':'s'} and ${dur(sum)} of activity today. Notice where your time goes; don't judge yourself.`:'Your summary will appear here after you record a task.';
+}
+$('task').addEventListener('input',render);
+$('start').onclick=()=>{let name=$('task').value.trim();if(!name||db.active)return;db.active={name,start:Date.now()};save();render()};
+$('finish').onclick=()=>{if(!db.active)return;let end=Date.now(),a=db.active;db.records.push({id:String(end)+Math.random().toString(36).slice(2),name:a.name,start:a.start,end,ms:end-a.start,day:day()});db.active=null;$('task').value='';save();render()};
+$('entries').onclick=e=>{let b=e.target.closest('[data-delete]');if(b&&confirm('Delete this task record?')){db.records=db.records.filter(r=>r.id!==b.dataset.delete);save();render()}};
+$('clear').onclick=()=>{if(confirm("Delete all of today's completed task records?")){db.records=db.records.filter(r=>r.day!==day());save();render()}};
+function download(blob,name){let a=document.createElement('a'),u=URL.createObjectURL(blob);a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}
+$('export').onclick=()=>{let list=rows();if(!list.length){alert('No tasks to export today.');return}let csv=[['Task','Date','Start','End','Duration'],...list.map(r=>[r.name,r.day,time(r.start),time(r.end),dur(r.ms)])].map(row=>row.map(x=>'"'+String(x).replace(/"/g,'""')+'"').join(',')).join('\n');download(new Blob([csv],{type:'text/csv'}),'tasks-'+day()+'.csv')};
+$('backup').onclick=()=>download(new Blob([JSON.stringify(db,null,2)],{type:'application/json'}),'task-tracker-backup.json');
+$('restore').onclick=()=>$('file').click();
+$('file').onchange=async e=>{let f=e.target.files[0];if(!f)return;try{let v=JSON.parse(await f.text());if(!Array.isArray(v.records))throw Error();if(confirm('Replace current records with this backup?')){db=v;save();render();alert('Backup restored.')}}catch(err){alert('That backup file could not be read.')}e.target.value=''};
+render();setInterval(render,1000);
+if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
+})();
+</script>
+</body></html>
